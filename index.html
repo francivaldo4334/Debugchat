@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Debug · /chat/{flow_id}/call</title>
+<style>
+  :root {
+    --bg: #eceee9; --panel: #f9faf7; --ink: #1c2420; --muted: #66706a;
+    --line: #cfd4cc; --accent: #0f6b5c; --accent-ink: #fff;
+    --warn: #b4410a; --code: #e3e7df;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151a17; --panel: #1d2420; --ink: #e4e9e2; --muted: #93a098;
+      --line: #35403a; --accent: #3fb9a2; --accent-ink: #0b1511;
+      --warn: #f08a4b; --code: #252e29;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 14px/1.45 var(--sans); }
+  button, input, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .app { display: grid; grid-template-columns: 300px minmax(0, 1fr); height: 100%; }
+  aside { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--panel); }
+  aside header { padding: 12px 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  aside h2 { margin: 0; font-size: 14px; }
+  #calls { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; }
+  #calls li { padding: 10px 14px; border-bottom: 1px solid var(--line); cursor: pointer; display: grid; gap: 2px; }
+  #calls li:hover { background: var(--code); }
+  #calls li.sel { background: var(--code); box-shadow: inset 3px 0 0 var(--accent); }
+  .h-top { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
+  .h-sub { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ok { color: var(--accent); } .err { color: var(--warn); }
+  .empty { padding: 20px 14px; color: var(--muted); }
+
+  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .field { display: grid; gap: 3px; }
+  .field label { font-size: 12px; color: var(--muted); }
+  input[type=text] { padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); min-width: 0; }
+  #base { width: 230px; } #flow { width: 260px; font-family: var(--mono); }
+  #paste { width: 300px; font-family: var(--mono); }
+  .btn { padding: 7px 13px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  .btn.small { padding: 3px 8px; font-size: 12px; }
+  .check { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 13px; padding-bottom: 7px; }
+
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; padding: 14px 16px; flex: 1; min-height: 0; overflow: auto; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  .card > header { padding: 9px 12px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .card h3 { margin: 0; font-size: 13px; }
+  .card .body { padding: 12px; overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; flex: 1; min-height: 0; }
+  .card .body > *, main, .card { min-width: 0; }
+  textarea { width: 100%; min-height: 220px; resize: vertical; padding: 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font: 12.5px/1.5 var(--mono); }
+  textarea#ctx { min-height: 280px; }
+  textarea.bad { border-color: var(--warn); }
+  pre { margin: 0; padding: 10px; background: var(--code); border-radius: 6px; font: 12.5px/1.5 var(--mono); overflow: auto; white-space: pre-wrap; word-break: break-word; max-height: 55vh; max-width: 100%; }
+  .meta { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--muted); font-size: 12px; }
+  .meta b { color: var(--ink); font-weight: 600; }
+  .msgs { display: grid; gap: 6px; }
+  .msg { background: var(--code); padding: 7px 10px; border-radius: 6px; white-space: pre-wrap; }
+  .opts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { padding: 5px 11px; border: 1px solid var(--accent); border-radius: 99px; background: transparent; color: var(--accent); cursor: pointer; max-width: 100%; text-align: left; }
+  .chip:hover { background: var(--accent); color: var(--accent-ink); }
+  .label { font-size: 12px; color: var(--muted); margin-bottom: 3px; }
+  .note { color: var(--warn); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .msg, .chip, .meta, .note, .body a, pre { overflow-wrap: anywhere; word-break: break-word; }
+  .banner { margin: 10px 16px 0; padding: 8px 12px; border: 1px solid var(--warn); border-radius: 6px; color: var(--warn); background: var(--panel); white-space: pre-wrap; word-break: break-word; }
+  .urlline { padding: 6px 16px; font: 12px var(--mono); color: var(--muted); word-break: break-all; border-bottom: 1px solid var(--line); }
+  #modal { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: none; align-items: center; justify-content: center; padding: 12px; z-index: 10; }
+  #modal.open { display: flex; }
+  #modal .box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; width: min(720px, 100%); display: grid; gap: 10px; max-height: 94vh; }
+  #modal textarea { min-height: 45vh; }
+  @media (max-width: 900px) {
+    html, body { height: auto; }
+    .app { display: block; height: auto; }
+    aside { border-right: 0; border-bottom: 1px solid var(--line); max-height: 240px; }
+    main { display: block; }
+    .cols { display: block; overflow: visible; }
+    .card { margin-bottom: 14px; }
+    .card .body { overflow: visible; }
+    .field, #base, #flow, #paste { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <header>
+      <h2>Histórico</h2>
+      <span class="row">
+        <button class="btn small" id="export" title="Baixar histórico em JSON">Exportar</button>
+        <button class="btn small" id="clear">Limpar</button>
+      </span>
+    </header>
+    <ul id="calls"></ul>
+  </aside>
+
+  <main>
+    <div class="bar">
+      <div class="field"><label for="paste">Colar URL completa (preenche base e ID)</label>
+        <input type="text" id="paste" placeholder="https://seu-dominio/chat/ID/call" autocomplete="off"></div>
+      <div class="field"><label for="base">URL base (vazio = mesma origem)</label>
+        <input type="text" id="base" placeholder="http://localhost:8000" autocomplete="off"></div>
+      <div class="field"><label for="flow">ID do fluxo (flow_id)</label>
+        <input type="text" id="flow" placeholder="uuid do fluxo" autocomplete="off"></div>
+      <button class="btn primary" id="start">Iniciar chamada</button>
+      <label class="check"><input type="checkbox" id="auto" checked> Usar contexto recebido no próximo envio</label>
+    </div>
+    <div class="urlline" id="urlline"></div>
+    <div class="banner" id="banner" hidden></div>
+
+    <div class="cols">
+      <section class="card">
+        <header><h3>Requisição a enviar</h3>
+          <span class="row">
+            <button class="btn small" id="resetCtx">Contexto vazio</button>
+            <button class="btn primary small" id="send">Enviar</button>
+          </span>
+        </header>
+        <div class="body">
+          <div>
+            <div class="label">context (JSON editável)</div>
+            <textarea id="ctx" spellcheck="false">{}</textarea>
+            <div class="note" id="ctxErr" hidden></div>
+          </div>
+          <div>
+            <div class="label">response</div>
+            <input type="text" id="resp" style="width:100%" placeholder="Clique em uma opção ao lado ou digite" autocomplete="off">
+          </div>
+          <div>
+            <div class="label">Corpo que será enviado</div>
+            <pre id="preview"></pre>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <header><h3 id="resTitle">Resposta recebida</h3>
+          <span class="row" id="resActions" hidden>
+            <button class="btn small" id="copyCurl">Copiar curl</button>
+            <button class="btn small" id="loadSent">Carregar contexto enviado</button>
+            <button class="btn small" id="loadRecv">Carregar contexto recebido</button>
+            <button class="btn small" id="resend">Reenviar</button>
+          </span>
+        </header>
+        <div class="body" id="resBody"><div class="empty">Nenhuma chamada ainda. Informe o ID e clique em “Iniciar chamada”.</div></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div id="modal" role="dialog" aria-modal="true"><div class="box">
+  <div class="row" style="justify-content:space-between"><strong>Exportar histórico (JSON)</strong><button class="btn small" id="expClose">Fechar</button></div>
+  <textarea id="expText" readonly spellcheck="false"></textarea>
+  <div class="row"><button class="btn primary" id="expCopy">Copiar</button><button class="btn" id="expDown">Baixar arquivo</button></div>
+</div></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+function showBanner(m) { const b = $("banner"); b.textContent = m; b.hidden = false; }
+function hideBanner() { $("banner").hidden = true; }
+window.addEventListener("error", (e) => showBanner("Erro de script: " + e.message));
+const LS = "debug-chat-call";
+let calls = [];
+let selected = null;
+let seq = 0;
+
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(LS) || "{}");
+    calls = s.calls || []; seq = s.seq || 0;
+    $("base").value = s.base || ""; $("flow").value = s.flow || "";
+  } catch (e) {}
+}
+function save() {
+  try { localStorage.setItem(LS, JSON.stringify({ calls, seq, base: $("base").value, flow: $("flow").value })); } catch (e) {}
+}
+
+const pretty = (v) => JSON.stringify(v, null, 2);
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+
+function toCurl(url, body) {
+  const payload = JSON.stringify(body).replace(/'/g, "'\''");
+  const originHeader = (window.location.origin && window.location.origin !== "null")
+    ? ` \
+  -H "Origin: ${window.location.origin}"`
+    : "";
+  return `curl -i -X POST "${url}" \
+  -H "Content-Type: application/json"${originHeader} \
+  -d '${payload}'`;
+}
+
+async function copyText(text, btn, okLabel = "Copiado") {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (e) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  }
+  if (btn) {
+    const prev = btn.textContent;
+    btn.textContent = okLabel;
+    setTimeout(() => { btn.textContent = prev; }, 1500);
+  }
+}
+
+function parseCtx() {
+  const t = $("ctx").value.trim() || "{}";
+  try {
+    const v = JSON.parse(t);
+    if (v === null || typeof v !== "object" || Array.isArray(v)) throw new Error("O contexto precisa ser um objeto JSON.");
+    $("ctx").classList.remove("bad"); $("ctxErr").hidden = true;
+    return v;
+  } catch (e) {
+    $("ctx").classList.add("bad"); $("ctxErr").hidden = false; $("ctxErr").textContent = "JSON inválido: " + e.message;
+    return null;
+  }
+}
+
+function buildBody() {
+  const context = parseCtx();
+  if (context === null) return null;
+  return { context, response: $("resp").value };
+}
+
+function updatePreview() {
+  const b = buildBody();
+  $("preview").textContent = b ? pretty(b) : "(corrija o JSON do contexto)";
+}
+
+function endpoint() {
+  let base = $("base").value.trim().replace(/\/+$/, "");
+  if (base && !/^[a-z][a-z0-9+.-]*:\/\//i.test(base)) base = (/^(localhost|127\.|0\.0\.0\.0)/.test(base) ? "http://" : "https://") + base;
+  return `${base}/chat/${encodeURIComponent($("flow").value.trim())}/call`;
+}
+
+async function send(body) {
+  if (!$("flow").value.trim()) { showBanner("Informe o ID do fluxo."); $("flow").focus(); return; }
+  if (!body) return;
+  const url = endpoint();
+  if (/[{}]/.test(url.split("/chat/")[0])) { showBanner("A URL base contém {{ }}: isso é uma variável de template, não um endereço. Troque pelo domínio real (ex.: https://meusite.com)."); return; }
+  hideBanner();
+  const t0 = performance.now();
+  const origin = window.location.origin || "null";
+  const entry = { id: ++seq, time: new Date().toISOString(), url, origin, req: body, status: null, ms: 0, res: null, error: null };
+  try {
+    const r = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    entry.status = r.status; entry.statusText = r.statusText; entry.ctype = r.headers.get("content-type");
+    const text = await r.text();
+    entry.raw = text;
+    try { entry.res = JSON.parse(text); } catch { entry.res = text; }
+    if (!r.ok) entry.error = `HTTP ${r.status}`;
+  } catch (e) {
+    entry.error = `Falha de rede (${e.message}) ao chamar ${url} a partir de Origin: ${origin}. Causas comuns: CORS não liberado no servidor para esta origem, erro interno/500 sem cabeçalho CORS, falha TLS/DNS ou webview bloqueando rede.`;
+    showBanner(entry.error);
+  }
+  entry.ms = Math.round(performance.now() - t0);
+  calls.unshift(entry);
+  selected = entry.id;
+  if (!entry.error && entry.res && typeof entry.res === "object" && $("auto").checked) {
+    $("ctx").value = pretty(entry.res.context || {});
+  }
+  $("resp").value = "";
+  save(); renderHistory(); renderEntry(entry); updatePreview();
+  $("resp").focus();
+}
+
+function renderHistory() {
+  const ul = $("calls");
+  if (!calls.length) { ul.innerHTML = '<li class="empty" style="cursor:default">Sem chamadas.</li>'; return; }
+  ul.innerHTML = calls.map((h) => {
+    const sent = h.req.response ? `resposta: “${esc(h.req.response)}”` : "resposta vazia";
+    const cls = h.error ? "err" : "ok";
+    const st = h.status ?? "erro";
+    return `<li data-id="${h.id}" class="${h.id === selected ? "sel" : ""}">
+      <div class="h-top"><span>#${h.id}</span><span class="${cls}">${st} · ${h.ms} ms</span></div>
+      <div class="h-sub">${sent}</div>
+      <div class="h-sub">${new Date(h.time).toLocaleTimeString()}</div></li>`;
+  }).join("");
+}
+
+function renderEntry(h) {
+  $("resActions").hidden = !h;
+  if (!h) return;
+  $("resTitle").textContent = `Resposta recebida · chamada #${h.id}`;
+  const res = h.res;
+  const isObj = res && typeof res === "object";
+  let html = `<div class="meta"><span>Status <b>${h.status ?? "—"}</b></span><span>Tempo <b>${h.ms} ms</b></span><span>Origin <b>${esc(h.origin || window.location.origin || "null")}</b></span>`;
+  if (isObj) html += `<span>input_type <b>${esc(res.input_type ?? "—")}</b></span><span>finalizado <b>${res.whatsapp_url ? "sim" : "não"}</b></span>`;
+  html += `</div>`;
+  if (h.error) {
+    html += `<div class="note">${esc(h.error)}</div>`;
+    html += `<div><div class="label">Equivalente em curl (para testar fora do navegador)</div><pre>${esc(toCurl(h.url, h.req))}</pre></div>`;
+  }
+  if (isObj && Array.isArray(res.messages) && res.messages.length) {
+    html += `<div><div class="label">messages</div><div class="msgs">${res.messages.map((m) => `<div class="msg">${esc(m)}</div>`).join("")}</div></div>`;
+  }
+  if (isObj && Array.isArray(res.options) && res.options.length) {
+    html += `<div><div class="label">options (clique para preencher response)</div><div class="opts">` +
+      res.options.map((o) => {
+        const v = typeof o === "string" ? o : (o.value ?? o.label);
+        const l = typeof o === "string" ? o : (o.label ?? o.value);
+        return `<button class="chip" data-v="${esc(v).replace(/"/g, "&quot;")}">${esc(l)}</button>`;
+      }).join("") + `</div></div>`;
+  }
+  if (isObj && res.whatsapp_url) html += `<div><div class="label">whatsapp_url</div><a href="${esc(res.whatsapp_url)}" target="_blank" rel="noopener" style="word-break:break-all">${esc(res.whatsapp_url)}</a></div>`;
+  const rawTxt = isObj ? pretty(res) : (h.raw ?? (res == null ? null : String(res)));
+  const head = h.status != null ? ` (HTTP ${h.status} ${esc(h.statusText || "")}${h.ctype ? " · " + esc(h.ctype) : ""})` : "";
+  html += `<div><div class="label">Corpo da resposta da API${head}</div><pre>${rawTxt === null ? "(sem resposta: a requisição falhou antes de chegar ao servidor)" : (rawTxt === "" ? "(corpo vazio)" : esc(rawTxt))}</pre></div>`;
+  html += `<div><div class="label">JSON enviado nesta chamada</div><pre>${esc(pretty(h.req))}</pre></div>`;
+  $("resBody").innerHTML = html;
+}
+
+const current = () => calls.find((h) => h.id === selected);
+
+$("start").onclick = () => { $("ctx").value = "{}"; $("resp").value = ""; updatePreview(); send({ context: {}, response: "" }); };
+$("send").onclick = () => send(buildBody());
+$("resetCtx").onclick = () => { $("ctx").value = "{}"; updatePreview(); };
+$("ctx").oninput = updatePreview;
+$("resp").oninput = updatePreview;
+$("resp").onkeydown = (e) => { if (e.key === "Enter") send(buildBody()); };
+function syncUrl() { $("urlline").textContent = "POST " + endpoint(); save(); }
+$("base").oninput = $("flow").oninput = syncUrl;
+$("paste").oninput = () => {
+  const m = $("paste").value.trim().match(/^(.*?)\/?chat\/([^\/?#\s]+)\/call/i);
+  if (m) { $("base").value = m[1].replace(/\/+$/, ""); $("flow").value = decodeURIComponent(m[2]); syncUrl(); }
+};
+
+$("resBody").onclick = (e) => {
+  const c = e.target.closest(".chip");
+  if (c) { $("resp").value = c.dataset.v; updatePreview(); $("resp").focus(); }
+};
+$("calls").onclick = (e) => {
+  const li = e.target.closest("li[data-id]");
+  if (!li) return;
+  selected = +li.dataset.id; renderHistory(); renderEntry(current());
+};
+$("copyCurl").onclick = () => { const h = current(); if (h) copyText(toCurl(h.url, h.req), $("copyCurl"), "Curl copiado"); };
+$("loadSent").onclick = () => { const h = current(); if (h) { $("ctx").value = pretty(h.req.context); $("resp").value = h.req.response ?? ""; updatePreview(); } };
+$("loadRecv").onclick = () => { const h = current(); if (h && h.res && h.res.context) { $("ctx").value = pretty(h.res.context); $("resp").value = ""; updatePreview(); } };
+$("resend").onclick = () => { const h = current(); if (h) send(JSON.parse(JSON.stringify(h.req))); };
+$("clear").onclick = () => { if (confirm("Apagar todo o histórico?")) { calls = []; selected = null; seq = 0; save(); renderHistory(); $("resBody").innerHTML = '<div class="empty">Histórico limpo.</div>'; $("resActions").hidden = true; } };
+$("export").onclick = () => { $("expText").value = pretty(calls); $("modal").classList.add("open"); };
+$("expClose").onclick = () => $("modal").classList.remove("open");
+$("expCopy").onclick = () => copyText($("expText").value, $("expCopy"), "Copiado");
+$("expDown").onclick = () => {
+  try {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([$("expText").value], { type: "application/json" }));
+    a.download = "historico-chat-call.json"; document.body.appendChild(a); a.click(); a.remove();
+  } catch (e) { showBanner("Download bloqueado neste ambiente. Use Copiar."); }
+};
+
+load(); renderHistory(); updatePreview(); syncUrl();
+if (calls.length) { selected = calls[0].id; renderHistory(); renderEntry(calls[0]); }
+</script>
+</body>
+  </html>
+  
